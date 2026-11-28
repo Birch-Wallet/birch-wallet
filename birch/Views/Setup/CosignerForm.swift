@@ -170,53 +170,16 @@ struct CosignerForm: View {
 
   private func pasteFromClipboard() {
     if let text = UIPasteboard.general.string {
-      let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      let isTestnet = viewModel.network != .mainnet
-      if let normalized = URService.normalizeXpub(raw, isTestnet: isTestnet) {
-        viewModel.cosignerXpubs[viewModel.currentCosignerIndex] = normalized
-      } else {
-        viewModel.cosignerXpubs[viewModel.currentCosignerIndex] = raw
-      }
+      viewModel.pasteCosignerXpub(text)
     }
   }
 
   private func toggleXpubFormat() {
-    let idx = viewModel.currentCosignerIndex
-    let current = viewModel.cosignerXpubs[idx].trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !current.isEmpty else { return }
-
-    let isTestnet = viewModel.network != .mainnet
-    if let toggled = URService.toggleXpubFormat(current, isTestnet: isTestnet) {
-      viewModel.cosignerXpubs[idx] = toggled
-    }
+    viewModel.toggleCosignerXpubFormat()
   }
 
   private func handleScanResult(_ result: AppURResult) {
-    let idx = viewModel.currentCosignerIndex
-    switch result {
-    case .hdKey(var xpub, let fingerprint, let derivationPath):
-      // Validate derivation path network before accepting the scan
-      if !derivationPath.isEmpty, let error = viewModel.validateDerivationPath(derivationPath) {
-        viewModel.cosignerErrors[idx, default: [:]][.xpub] = error
-        return
-      }
-
-      // Auto-convert any xpub/tpub/Zpub/Vpub to the standard format for the network
-      let isTestnet = viewModel.network != .mainnet
-      if let normalized = URService.normalizeXpub(xpub, isTestnet: isTestnet) {
-        xpub = normalized
-      }
-
-      viewModel.cosignerXpubs[idx] = xpub
-      if !fingerprint.isEmpty {
-        viewModel.cosignerFingerprints[idx] = fingerprint
-      }
-      if !derivationPath.isEmpty {
-        viewModel.cosignerDerivationPaths[idx] = derivationPath
-      }
-    default:
-      viewModel.cosignerErrors[idx, default: [:]][.xpub] = "Unexpected QR code type. Expected crypto-hdkey or crypto-account."
-    }
+    viewModel.applyScannedCosigner(result)
   }
 }
 
