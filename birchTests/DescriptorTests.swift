@@ -394,13 +394,32 @@ struct DescriptorTests {
     #expect(vm.internalDescriptor == change)
   }
 
+  /// Per BIP-389, `<1;0>/*` and `{1,0}/*` put chain 1 first (external/receive) and
+  /// chain 0 second (internal/change). Birch pins wallets to `/0/*` receive and `/1/*`
+  /// change, so swapped multipath suffixes must be rejected rather than silently flipped.
+  @Test func `reject descriptor with swapped multipath suffix`() {
+    for suffix in ["/<1;0>/*", "/{1,0}/*"] {
+      let descriptor = "wsh(sortedmulti(2,\(Self.originKey(0))\(suffix),\(Self.originKey(1))\(suffix)))"
+      let outcome = importOutcome(descriptor)
+      #expect(outcome.isRejectedByBirch, "Swapped multipath suffix '\(suffix)': \(outcome)")
+
+      let vm = SetupWizardViewModel()
+      vm.network = .testnet4
+      vm.importedDescriptorText = descriptor
+      #expect(!vm.parseImportedDescriptor(), "Suffix '\(suffix)' must be rejected")
+      #expect(vm.externalDescriptor.isEmpty && vm.internalDescriptor.isEmpty)
+      #expect(vm.errorMessage?.contains(suffix) == true)
+      #expect(vm.errorMessage?.contains("/<0;1>/*") == true)
+    }
+  }
+
   /// Every supported suffix form imports to the same stored wallet.
   @Test func `import accepts every supported suffix form`() throws {
     let expected = try BitcoinService.buildDescriptor(
       requiredSignatures: 2, cosigners: Array(Self.realTestnetCosigners.prefix(2)), network: .testnet4, isChange: false,
     )
 
-    for suffix in ["/<0;1>/*", "/<1;0>/*", "/{0,1}/*", "/{1,0}/*", "/0/*", "/1/*", ""] {
+    for suffix in ["/<0;1>/*", "/{0,1}/*", "/0/*", "/1/*", ""] {
       let vm = SetupWizardViewModel()
       vm.network = .testnet4
       vm.importedDescriptorText = "wsh(sortedmulti(2,\(Self.originKey(0))\(suffix),\(Self.originKey(1))\(suffix)))"
