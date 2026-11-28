@@ -633,6 +633,11 @@ final class SetupWizardViewModel {
         errorMessage = "Key \(i + 1): \(error)"
         return false
       }
+      if suffix == "/<1;0>/*" || suffix == "/{1,0}/*" {
+        errorMessage = "Key \(i + 1) uses \(suffix), which swaps receive and change chains. "
+          + "Birch only supports /<0;1>/* (receive on /0/*, change on /1/*)."
+        return false
+      }
       guard Self.importableKeySuffixes.contains(suffix) else {
         errorMessage = "Key \(i + 1) has a derivation suffix Birch does not support. Use /<0;1>/*, /0/*, /1/* or no suffix."
         return false
@@ -729,8 +734,11 @@ final class SetupWizardViewModel {
   }
 
   /// Key suffixes accepted on import. Every key in a descriptor must use the same one.
+  /// Swapped multipath forms (`/<1;0>/*`, `/{1,0}/*`) are rejected: per BIP-389 the
+  /// first element is external (receive) and the second is internal (change), while
+  /// Birch always uses /0/* for receive and /1/* for change.
   private static let importableKeySuffixes: Set<String> = [
-    "", "/<0;1>/*", "/<1;0>/*", "/{0,1}/*", "/{1,0}/*", "/0/*", "/1/*",
+    "", "/<0;1>/*", "/{0,1}/*", "/0/*", "/1/*",
   ]
 
   /// The most keys a sortedmulti descriptor can have. BDK rejects any more.
@@ -775,23 +783,11 @@ final class SetupWizardViewModel {
         text.replacingOccurrences(of: "<0;1>/*", with: "1/*"),
       )
     }
-    if text.contains("<1;0>/*") {
-      return (
-        text.replacingOccurrences(of: "<1;0>/*", with: "0/*"),
-        text.replacingOccurrences(of: "<1;0>/*", with: "1/*"),
-      )
-    }
     // Pre-BIP389 Specter DIY format: {0,1}/* → split into /0/* and /1/*
     if text.contains("{0,1}/*") {
       return (
         text.replacingOccurrences(of: "{0,1}/*", with: "0/*"),
         text.replacingOccurrences(of: "{0,1}/*", with: "1/*"),
-      )
-    }
-    if text.contains("{1,0}/*") {
-      return (
-        text.replacingOccurrences(of: "{1,0}/*", with: "0/*"),
-        text.replacingOccurrences(of: "{1,0}/*", with: "1/*"),
       )
     }
     // Standard single-path descriptor (external)
