@@ -2505,9 +2505,9 @@ final class BitcoinService {
 
   /// Normalizes each cosigner xpub to standard xpub/tpub format (BDK descriptor
   /// parser does not accept SLIP132-tagged Vpub/Zpub keys) and sorts by it for BIP67.
-  /// Throws when a key is not exactly one extended public key — the key text is
-  /// placed in the descriptor, so anything else could add keys the cosigner list
-  /// does not show.
+  /// Throws when a key is not exactly one extended public key for `network` — the
+  /// key text is placed in the descriptor, so anything else could add hidden keys
+  /// or silently mix mainnet and testnet key material.
   private static func canonicalCosigners(
     _ cosigners: [(xpub: String, fingerprint: String, derivationPath: String)],
     network: BitcoinNetwork,
@@ -2516,7 +2516,7 @@ final class BitcoinService {
 
     let normalized = try cosigners.enumerated().map { index, cosigner -> (xpub: String, fingerprint: String, derivationPath: String) in
       guard let xpub = URService.canonicalXpub(cosigner.xpub, isTestnet: isTestnet) else {
-        throw AppError.descriptorInvalid("Cosigner key \(index + 1) is not a valid extended public key")
+        throw AppError.descriptorInvalid("Cosigner key \(index + 1) is not a valid extended public key for \(network.displayName)")
       }
       return (xpub: xpub, fingerprint: cosigner.fingerprint, derivationPath: cosigner.derivationPath)
     }

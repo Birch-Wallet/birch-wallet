@@ -894,12 +894,18 @@ enum URService {
   // P2WSH Zpub version: 0x02aa7ed3
   // P2WSH Vpub version: 0x02575483
 
-  private static let extendedPublicKeyVersions: [[UInt8]] = [
+  private static let mainnetPublicKeyVersions: [[UInt8]] = [
     [0x04, 0x88, 0xB2, 0x1E], // xpub
-    [0x04, 0x35, 0x87, 0xCF], // tpub
     [0x02, 0xAA, 0x7E, 0xD3], // Zpub
+  ]
+
+  private static let testnetPublicKeyVersions: [[UInt8]] = [
+    [0x04, 0x35, 0x87, 0xCF], // tpub
     [0x02, 0x57, 0x54, 0x83], // Vpub
   ]
+
+  private static let extendedPublicKeyVersions: [[UInt8]] =
+    mainnetPublicKeyVersions + testnetPublicKeyVersions
 
   /// Decodes an extended public key (xpub, tpub, Zpub, Vpub) to its 78-byte payload.
   /// Returns nil unless the text is exactly one such key: base58 characters only,
@@ -922,9 +928,14 @@ enum URService {
     return (depth: bytes[4], childNumber: childNumber)
   }
 
-  /// Converts an extended public key to the desired format for the current network.
+  /// Converts an extended public key between standard (xpub/tpub) and SLIP132
+  /// (Zpub/Vpub) within the same network. Returns nil when the key belongs to the
+  /// opposite network: re-tagging a testnet key as mainnet (or vice versa) would
+  /// build a descriptor whose BIP48 coin type does not match the key's derivation.
   static func convertXpub(_ pubKey: String, to format: XpubFormat, isTestnet: Bool) -> String? {
     guard let decoded = decodeExtendedPublicKey(pubKey) else { return nil }
+    let expectedVersions = isTestnet ? testnetPublicKeyVersions : mainnetPublicKeyVersions
+    guard expectedVersions.contains(Array(decoded[0 ..< 4])) else { return nil }
 
     var newPayload = Data()
 
@@ -947,20 +958,22 @@ enum URService {
     return base58CheckEncode(newPayload)
   }
 
-  /// Converts an extended public key (xpub, tpub, Zpub, Vpub) to the standard xpub or tpub for the current network.
+  /// Converts an extended public key to the standard xpub or tpub for its network.
+  /// Returns nil for keys from the opposite network.
   static func normalizeXpub(_ pubKey: String, isTestnet: Bool) -> String? {
     convertXpub(pubKey, to: .standard, isTestnet: isTestnet)
   }
 
   /// The standard xpub or tpub for a cosigner key, ignoring surrounding whitespace
   /// and slashes. Returns nil when what remains is not exactly one extended public
-  /// key, so the result is always safe to place in a descriptor.
+  /// key for the target network, so the result is always safe to place in a descriptor.
   static func canonicalXpub(_ pubKey: String, isTestnet: Bool) -> String? {
     let trimmed = pubKey.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
     return normalizeXpub(trimmed, isTestnet: isTestnet)
   }
 
-  /// Toggles the format between standard (xpub/tpub) and SLIP132 (Zpub/Vpub)
+  /// Toggles the format between standard (xpub/tpub) and SLIP132 (Zpub/Vpub) within
+  /// the same network. Returns nil for keys from the opposite network.
   static func toggleXpubFormat(_ pubKey: String, isTestnet: Bool) -> String? {
     if pubKey.hasPrefix("Zpub") || pubKey.hasPrefix("Vpub") {
       convertXpub(pubKey, to: .standard, isTestnet: isTestnet)

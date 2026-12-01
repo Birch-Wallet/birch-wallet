@@ -117,31 +117,34 @@ struct URServiceTests {
 
     #expect(xpub.hasPrefix("xpub"))
 
-    // Convert xpub → tpub
-    let tpub = URService.normalizeXpub(xpub, isTestnet: true)
-    #expect(tpub != nil, "Should successfully convert xpub to tpub")
-    let unwrappedTpub = try #require(tpub)
-    #expect(unwrappedTpub.hasPrefix("tpub"), "Converted key should start with tpub")
+    // Same-network normalization keeps xpub intact and converts Zpub → xpub
+    #expect(URService.normalizeXpub(xpub, isTestnet: false) == xpub)
+    let zpub = "Zpub6vZyhw1ShkEwP45J3TumYQietzUhSMreYW7k4sCza1iYaH9LrzR3inCtQ91szWGaMYWVNy74YBE9n1gmPHBzq2wEFGR83SMcFGuAbGkfiwg"
+    let normalizedZpub = try #require(URService.normalizeXpub(zpub, isTestnet: false))
+    #expect(normalizedZpub.hasPrefix("xpub"), "Should correctly convert Zpub to xpub")
 
-    // Round-trip: tpub → xpub should give back the original
-    let roundTripped = try URService.normalizeXpub(#require(tpub), isTestnet: false)
-    #expect(roundTripped == xpub, "Round-trip conversion should produce original xpub")
-
-    // Test Vpub -> tpub
+    // Same-network testnet normalization keeps tpub intact and converts Vpub → tpub
     let vpub = "Vpub5mKYi6ZW8JMuPDDizjMfw5hwjj4xKSkmUSjVDJjrAghaCw7aSJF4v7M4miDJd6uwZcmxK1LcSCsXB7bY4ELTsV3VbCj2LqHq26b8VUzgDWo"
     let expectedTpub = "tpubDETciRzaZyqww2dSAyT2j6tWgzREyiZEY2iZDPKDtqNpSEqqFS31DZUFFTFnayx7wLUVYx3V1R2AWhhWbFrnCukKZ1kmnn83Fn2xSf7hEaH"
+    #expect(URService.normalizeXpub(vpub, isTestnet: true) == expectedTpub, "Should correctly convert Vpub to tpub")
+    #expect(URService.normalizeXpub(expectedTpub, isTestnet: true) == expectedTpub)
 
-    let normalizedVpubToTpub = URService.normalizeXpub(vpub, isTestnet: true)
-    #expect(normalizedVpubToTpub == expectedTpub, "Should correctly convert Vpub to tpub")
+    // Cross-network conversion must be refused: re-tagging a testnet key as mainnet
+    // (or vice versa) would mismatch the descriptor's BIP48 coin type
+    #expect(URService.normalizeXpub(xpub, isTestnet: true) == nil)
+    #expect(URService.normalizeXpub(zpub, isTestnet: true) == nil)
+    #expect(URService.normalizeXpub(expectedTpub, isTestnet: false) == nil)
+    #expect(URService.normalizeXpub(vpub, isTestnet: false) == nil)
 
-    let normalizedVpubToXpub = URService.normalizeXpub(vpub, isTestnet: false)
-    #expect(normalizedVpubToXpub?.hasPrefix("xpub") == true, "Should correctly convert Vpub to xpub")
+    #expect(URService.convertXpub(expectedTpub, to: .slip132, isTestnet: false) == nil)
+    #expect(URService.convertXpub(vpub, to: .standard, isTestnet: false) == nil)
+    #expect(URService.convertXpub(xpub, to: .slip132, isTestnet: true) == nil)
+    #expect(URService.convertXpub(zpub, to: .standard, isTestnet: true) == nil)
 
-    // Zpub -> xpub
-    let zpub = "Zpub6vZyhw1ShkEwP45J3TumYQietzUhSMreYW7k4sCza1iYaH9LrzR3inCtQ91szWGaMYWVNy74YBE9n1gmPHBzq2wEFGR83SMcFGuAbGkfiwg"
-    let normalizedZpub = URService.normalizeXpub(zpub, isTestnet: false)
-    let unwrappedZpub = try #require(normalizedZpub)
-    #expect(unwrappedZpub.hasPrefix("xpub"), "Should correctly convert Zpub to xpub")
+    #expect(URService.canonicalXpub(expectedTpub, isTestnet: false) == nil)
+    #expect(URService.canonicalXpub(vpub, isTestnet: false) == nil)
+    #expect(URService.canonicalXpub(xpub, isTestnet: true) == nil)
+    #expect(URService.canonicalXpub(zpub, isTestnet: true) == nil)
   }
 
   /// The key-format button on Import cosigners and Edit Cosigners: tpub ↔ Vpub on
@@ -180,6 +183,12 @@ struct URServiceTests {
     #expect(xpub.hasPrefix("xpub"))
     #expect(URService.toggleXpubFormat(xpub, isTestnet: false) == zpub)
     #expect(try #require(URService.decodeExtendedPublicKey(xpub)).dropFirst(4) == #require(URService.decodeExtendedPublicKey(zpub)).dropFirst(4))
+
+    // Cross-network toggle must be refused rather than re-tagging the key
+    #expect(URService.toggleXpubFormat(tpub, isTestnet: false) == nil)
+    #expect(URService.toggleXpubFormat(vpub, isTestnet: false) == nil)
+    #expect(URService.toggleXpubFormat(xpub, isTestnet: true) == nil)
+    #expect(URService.toggleXpubFormat(zpub, isTestnet: true) == nil)
 
     // Not a public key: nothing to toggle
     let tprv = "tprv8ZgxMBicQKsPdppqwh6vooJ1Du7JdgkXwbp3tvGdwYE58rdVe2Q7sdjiiH7mcanBgkVX9vgNBNzcbZx35fSBK3B6Z19yK2gwh1WDhqfPmgr"

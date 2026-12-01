@@ -366,4 +366,137 @@ struct CosignerValidationTests {
     )
     #expect(!invalidFP.isValidFingerprint)
   }
+
+  // MARK: - Cross-Network Key Rejection (Paste, Toggle, Scan, Build)
+
+  private static let mainnetBIP48Xpub =
+    "xpub6FC1fXFP1GXLX5TKtcjHGT4q89SDRehkQLtbKJ2PzWcvbBHtyDsJPLtpLtkGqYNYZdVVAjRQ5kug9CsapegmmeRutpP7PW4u4wVF9JfkDhw"
+
+  @Test func `pasting opposite network key never rewrites it to target network`() throws {
+    let mainnetVM = SetupWizardViewModel()
+    mainnetVM.network = .mainnet
+    mainnetVM.totalCosigners = 2
+    mainnetVM.resizeCosigners()
+
+    // Pasting a testnet tpub or Vpub on Mainnet keeps the raw prefix so validation rejects it
+    mainnetVM.pasteCosignerXpub("  \(Self.tpub1)\n")
+    #expect(mainnetVM.cosignerXpubs[0] == Self.tpub1)
+    #expect(mainnetVM.validateCosignerXpub(mainnetVM.cosignerXpubs[0], at: 0)?.contains("xpub or Zpub") == true)
+
+    mainnetVM.pasteCosignerXpub(Self.vpub)
+    #expect(mainnetVM.cosignerXpubs[0] == Self.vpub)
+    #expect(mainnetVM.validateCosignerXpub(mainnetVM.cosignerXpubs[0], at: 0)?.contains("xpub or Zpub") == true)
+
+    // Pasting a same-network Zpub on Mainnet still normalizes to xpub
+    let mainnetZpub = try #require(URService.toggleXpubFormat(Self.mainnetBIP48Xpub, isTestnet: false))
+    mainnetVM.pasteCosignerXpub(mainnetZpub)
+    #expect(mainnetVM.cosignerXpubs[0] == Self.mainnetBIP48Xpub)
+    #expect(mainnetVM.validateCosignerXpub(mainnetVM.cosignerXpubs[0], at: 0) == nil)
+
+    // Pasting a mainnet xpub or Zpub on Testnet4 keeps the raw prefix so validation rejects it
+    let testnetVM = SetupWizardViewModel()
+    testnetVM.network = .testnet4
+    testnetVM.totalCosigners = 2
+    testnetVM.resizeCosigners()
+
+    testnetVM.pasteCosignerXpub(Self.mainnetBIP48Xpub)
+    #expect(testnetVM.cosignerXpubs[0] == Self.mainnetBIP48Xpub)
+    #expect(testnetVM.validateCosignerXpub(testnetVM.cosignerXpubs[0], at: 0)?.contains("tpub or Vpub") == true)
+
+    testnetVM.pasteCosignerXpub(mainnetZpub)
+    #expect(testnetVM.cosignerXpubs[0] == mainnetZpub)
+    #expect(testnetVM.validateCosignerXpub(testnetVM.cosignerXpubs[0], at: 0)?.contains("tpub or Vpub") == true)
+
+    // Pasting a same-network Vpub on Testnet4 still normalizes to tpub
+    testnetVM.pasteCosignerXpub(Self.vpub)
+    #expect(testnetVM.cosignerXpubs[0] == Self.vpubAsTpub)
+    #expect(testnetVM.validateCosignerXpub(testnetVM.cosignerXpubs[0], at: 0) == nil)
+  }
+
+  @Test func `toggling format never converts opposite network key`() {
+    let mainnetVM = SetupWizardViewModel()
+    mainnetVM.network = .mainnet
+    mainnetVM.totalCosigners = 2
+    mainnetVM.resizeCosigners()
+
+    mainnetVM.cosignerXpubs[0] = Self.tpub1
+    mainnetVM.toggleCosignerXpubFormat()
+    #expect(mainnetVM.cosignerXpubs[0] == Self.tpub1)
+
+    mainnetVM.cosignerXpubs[0] = Self.vpub
+    mainnetVM.toggleCosignerXpubFormat()
+    #expect(mainnetVM.cosignerXpubs[0] == Self.vpub)
+
+    let testnetVM = SetupWizardViewModel()
+    testnetVM.network = .testnet4
+    testnetVM.totalCosigners = 2
+    testnetVM.resizeCosigners()
+
+    testnetVM.cosignerXpubs[0] = Self.mainnetBIP48Xpub
+    testnetVM.toggleCosignerXpubFormat()
+    #expect(testnetVM.cosignerXpubs[0] == Self.mainnetBIP48Xpub)
+  }
+
+  @Test func `scanning opposite network key without path is rejected immediately`() throws {
+    let mainnetVM = SetupWizardViewModel()
+    mainnetVM.network = .mainnet
+    mainnetVM.totalCosigners = 2
+    mainnetVM.resizeCosigners()
+
+    // Raw tpub QR has no derivation path; must be rejected instead of rewritten to xpub
+    mainnetVM.applyScannedCosigner(.hdKey(xpub: Self.tpub1, fingerprint: "", derivationPath: ""))
+    #expect(mainnetVM.cosignerXpubs[0].isEmpty)
+    #expect(mainnetVM.cosignerErrors[0]?[.xpub]?.contains("xpub or Zpub") == true)
+
+    // Raw Vpub QR with a mainnet origin claim must also be rejected
+    mainnetVM.applyScannedCosigner(.hdKey(xpub: Self.vpub, fingerprint: "73c5da0a", derivationPath: "m/48'/0'/0'/2'"))
+    #expect(mainnetVM.cosignerXpubs[0].isEmpty)
+    #expect(mainnetVM.cosignerFingerprints[0].isEmpty)
+    #expect(mainnetVM.cosignerErrors[0]?[.xpub]?.contains("xpub or Zpub") == true)
+
+    // Scanning a valid same-network Zpub succeeds, normalizes to xpub, and clears the error
+    let mainnetZpub = try #require(URService.toggleXpubFormat(Self.mainnetBIP48Xpub, isTestnet: false))
+    mainnetVM.applyScannedCosigner(.hdKey(xpub: mainnetZpub, fingerprint: "73c5da0a", derivationPath: "m/48'/0'/0'/2'"))
+    #expect(mainnetVM.cosignerXpubs[0] == Self.mainnetBIP48Xpub)
+    #expect(mainnetVM.cosignerFingerprints[0] == "73c5da0a")
+    #expect(mainnetVM.cosignerErrors[0]?[.xpub] == nil)
+
+    // Opposite direction: raw mainnet xpub scanned into a testnet wallet
+    let testnetVM = SetupWizardViewModel()
+    testnetVM.network = .testnet4
+    testnetVM.totalCosigners = 2
+    testnetVM.resizeCosigners()
+
+    testnetVM.applyScannedCosigner(.hdKey(xpub: Self.mainnetBIP48Xpub, fingerprint: "", derivationPath: ""))
+    #expect(testnetVM.cosignerXpubs[0].isEmpty)
+    #expect(testnetVM.cosignerErrors[0]?[.xpub]?.contains("tpub or Vpub") == true)
+  }
+
+  @Test func `descriptor builders reject opposite network keys`() {
+    #expect(throws: AppError.self) {
+      try BitcoinService.buildDescriptor(
+        requiredSignatures: 1,
+        cosigners: [(xpub: Self.tpub1, fingerprint: "73c5da0a", derivationPath: "m/48'/0'/0'/2'")],
+        network: .mainnet,
+        isChange: false,
+      )
+    }
+
+    #expect(throws: AppError.self) {
+      try BitcoinService.buildCombinedDescriptor(
+        requiredSignatures: 1,
+        cosigners: [(xpub: Self.vpub, fingerprint: "73c5da0a", derivationPath: "m/48'/0'/0'/2'")],
+        network: .mainnet,
+      )
+    }
+
+    #expect(throws: AppError.self) {
+      try BitcoinService.buildDescriptor(
+        requiredSignatures: 1,
+        cosigners: [(xpub: Self.mainnetBIP48Xpub, fingerprint: "73c5da0a", derivationPath: "m/48'/1'/0'/2'")],
+        network: .testnet4,
+        isChange: false,
+      )
+    }
+  }
 }

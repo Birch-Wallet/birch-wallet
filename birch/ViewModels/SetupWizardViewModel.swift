@@ -274,6 +274,71 @@ final class SetupWizardViewModel {
     }
   }
 
+  /// Pastes text into the open cosigner's xpub field, converting a same-network
+  /// SLIP132 key (Zpub/Vpub) to standard xpub/tpub. Keys from the opposite network
+  /// or invalid text are pasted as-is so validation catches and reports them instead
+  /// of silently rewriting them to another network.
+  func pasteCosignerXpub(_ text: String) {
+    let idx = currentCosignerIndex
+    guard idx >= 0, idx < cosignerXpubs.count else { return }
+    let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let isTestnet = network != .mainnet
+    cosignerXpubs[idx] = URService.normalizeXpub(raw, isTestnet: isTestnet) ?? raw
+  }
+
+  /// Toggles the open cosigner's xpub between standard (xpub/tpub) and SLIP132
+  /// (Zpub/Vpub) within the wallet's network. Does nothing for keys from the
+  /// opposite network or invalid text.
+  func toggleCosignerXpubFormat() {
+    let idx = currentCosignerIndex
+    guard idx >= 0, idx < cosignerXpubs.count else { return }
+    let current = cosignerXpubs[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !current.isEmpty else { return }
+
+    let isTestnet = network != .mainnet
+    if let toggled = URService.toggleXpubFormat(current, isTestnet: isTestnet) {
+      cosignerXpubs[idx] = toggled
+    }
+  }
+
+  /// Applies a scanned QR result to the open cosigner. Rejects wrong-network paths
+  /// and wrong-network or invalid keys before overwriting any field.
+  func applyScannedCosigner(_ result: AppURResult) {
+    let idx = currentCosignerIndex
+    guard idx >= 0, idx < cosignerXpubs.count, idx < cosignerFingerprints.count, idx < cosignerDerivationPaths.count else {
+      return
+    }
+    switch result {
+    case let .hdKey(xpub, fingerprint, derivationPath):
+      // Validate derivation path network before accepting the scan
+      if !derivationPath.isEmpty, let error = validateDerivationPath(derivationPath) {
+        cosignerErrors[idx, default: [:]][.xpub] = error
+        return
+      }
+
+      // Normalize same-network keys (Zpub → xpub, Vpub → tpub); refuse keys from
+      // the opposite network rather than silently re-tagging their version bytes
+      let isTestnet = network != .mainnet
+      guard let normalized = URService.normalizeXpub(xpub, isTestnet: isTestnet) else {
+        let error = Self.validateXpub(xpub, for: network, checkingPlacement: false)
+          ?? "Not a valid extended public key for \(network.displayName)."
+        cosignerErrors[idx, default: [:]][.xpub] = error
+        return
+      }
+
+      cosignerXpubs[idx] = normalized
+      if !fingerprint.isEmpty {
+        cosignerFingerprints[idx] = fingerprint
+      }
+      if !derivationPath.isEmpty {
+        cosignerDerivationPaths[idx] = derivationPath
+      }
+      clearError(.xpub, at: idx)
+    default:
+      cosignerErrors[idx, default: [:]][.xpub] = "Unexpected QR code type. Expected crypto-hdkey or crypto-account."
+    }
+  }
+
   /// What Next does from the open cosigner: flag it when it is incomplete,
   /// otherwise open the next incomplete cosigner after it (wrapping round to
   /// the first), or finish when there is none.
